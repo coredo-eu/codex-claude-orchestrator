@@ -1,6 +1,6 @@
 ---
 name: claude-pty-agents
-description: Launch and safely retire one bounded Claude Code stage per owned session, with a Sonnet 5 parent by default, role-routed Haiku 4.5/Sonnet 5/Opus 5.5/Fable 5.1 subagents, and GPT-5.6 native Codex fallback. Use when Claude is requested or a bounded repository stage benefits from context isolation. Do not use for routine known-file work, user-launched standalone Claude, or environments without an interactive PTY.
+description: Launch and safely retire one bounded Claude Code stage per owned session, with a Sonnet 5.5 parent by default, role-routed Haiku 5.5/Sonnet 5.5/Opus 5.5/Fable 5.1 subagents, and GPT-5.6 native Codex fallback. Use when Claude is requested or a bounded repository stage benefits from context isolation. Do not use for routine known-file work, user-launched standalone Claude, or environments without an interactive PTY.
 ---
 
 # Claude PTY agents
@@ -76,7 +76,7 @@ operator diagnostics, compatibility testing, or deliberate prewarming; it
 creates an unreserved process and is not part of this skill's routine workflow.
 
 The launcher requires `CODEX_THREAD_ID` and defaults the parent to
-`claude-sonnet-5` at `high` effort. Override only the parent with non-secret
+`claude-sonnet-5-5` at `high` effort. Override only the parent with non-secret
 process variables. An Opus override must record a route class and reason:
 
 ```text
@@ -87,11 +87,11 @@ CODEX_CLAUDE_PARENT_ROUTE_REASON=independent_review
 ```
 
 The launcher passes a private session-scoped `--agents` roster. Explorer,
-log-analyzer, test-triager, and scout use `claude-haiku-4-5-20251001`; scout is
+log-analyzer, test-triager, and scout use `claude-haiku-5-5`; scout is
 for bounded read-only local operational reconnaissance. Implementer and debugger
-use `claude-sonnet-5`; reviewer and security-reviewer use
+use `claude-sonnet-5-5`; reviewer and security-reviewer use
 `claude-opus-5-5`. Long-horizon uses `claude-fable-5-1`. The ordinary Sonnet parent
-starts at `high` effort. Haiku roles use the model's fixed behavior because Haiku 4.5 has
+starts at `high` effort. Haiku roles use the model's fixed behavior because Haiku 5.5 has
 no configurable effort; implementer uses `high`, reviewer uses `medium`, and
 debugger, security-reviewer, and long-horizon use `xhigh`. When Fable is outside
 the account's allowed model set, Claude Code inherits the current parent; for

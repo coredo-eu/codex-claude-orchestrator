@@ -232,12 +232,12 @@ def main() -> int:
     require(bool(zsh and jq and git), "zsh, jq, and git are required for runtime tests")
 
     route_models = {
-        "explorer": "claude-haiku-4-5-20251001",
-        "log-analyzer": "claude-haiku-4-5-20251001",
-        "test-triager": "claude-haiku-4-5-20251001",
-        "scout": "claude-haiku-4-5-20251001",
-        "implementer": "claude-sonnet-5",
-        "debugger": "claude-sonnet-5",
+        "explorer": "claude-haiku-5-5",
+        "log-analyzer": "claude-haiku-5-5",
+        "test-triager": "claude-haiku-5-5",
+        "scout": "claude-haiku-5-5",
+        "implementer": "claude-sonnet-5-5",
+        "debugger": "claude-sonnet-5-5",
         "reviewer": "claude-opus-5-5",
         "security-reviewer": "claude-opus-5-5",
         "long-horizon": "claude-fable-5-1",
@@ -271,6 +271,20 @@ def main() -> int:
                 "hook_event_name": "PreToolUse",
                 "tool_name": "Agent",
                 "tool_input": {"subagent_type": "long-horizon", "model": "claude-fable-5"},
+            }
+        ),
+        json.dumps(
+            {
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Agent",
+                "tool_input": {"subagent_type": "implementer", "model": "claude-sonnet-5"},
+            }
+        ),
+        json.dumps(
+            {
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Agent",
+                "tool_input": {"subagent_type": "scout", "model": "claude-haiku-4-5-20251001"},
             }
         ),
         json.dumps(
@@ -340,12 +354,12 @@ def main() -> int:
         lease = Path(ready["lease"])
         require(ready["root"] == str(repo), "ready marker did not preserve a root containing spaces")
         expected_agent_models = {
-            "explorer": "claude-haiku-4-5-20251001",
-            "log-analyzer": "claude-haiku-4-5-20251001",
-            "test-triager": "claude-haiku-4-5-20251001",
-            "scout": "claude-haiku-4-5-20251001",
-            "implementer": "claude-sonnet-5",
-            "debugger": "claude-sonnet-5",
+            "explorer": "claude-haiku-5-5",
+            "log-analyzer": "claude-haiku-5-5",
+            "test-triager": "claude-haiku-5-5",
+            "scout": "claude-haiku-5-5",
+            "implementer": "claude-sonnet-5-5",
+            "debugger": "claude-sonnet-5-5",
             "reviewer": "claude-opus-5-5",
             "security-reviewer": "claude-opus-5-5",
             "long-horizon": "claude-fable-5-1",
@@ -384,7 +398,7 @@ def main() -> int:
         require(observed["disable_auto_memory"] == "1", "auto-memory was not disabled")
         require(observed["disable_explore_plan"] == "1", "built-in Explore/Plan agents were not disabled")
         require(observed["disable_git_instructions"] == "1", "automatic Git instructions were not disabled")
-        require(option_value(argv, "--model") == "claude-sonnet-5", "parent model is not Claude Sonnet 5")
+        require(option_value(argv, "--model") == "claude-sonnet-5-5", "parent model is not Claude Sonnet 5.5")
         require(option_value(argv, "--effort") == "high", "parent effort is not high")
         agents = json.loads(option_value(argv, "--agents"))
         require(
@@ -1177,6 +1191,17 @@ def main() -> int:
         old_opus.wait(timeout=5); os.close(old_opus_master)
         require(old_opus.returncode == 64 and "INVALID_PARENT_MODEL" in old_opus_output, "new session accepted retired Opus 5 parent")
 
+        # A new session also rejects the retired Sonnet 5 parent override;
+        # only an exact prior snapshot may keep it, on resume.
+        sonnet_root = base / "sonnet route root"; sonnet_root.mkdir()
+        old_sonnet_env = env.copy()
+        old_sonnet_env.update({"CODEX_THREAD_ID": "sonnet-old-thread", "FAKE_CLAUDE_RECORD": str(base / "sonnet-old.json"), "CODEX_CLAUDE_PARENT_MODEL": "claude-sonnet-5"})
+        old_sonnet_env.pop("FAKE_CLAUDE_CHILD_PID", None)
+        old_sonnet, old_sonnet_master = start_pty([zsh, str(LAUNCHER), str(sonnet_root)], cwd=sonnet_root, env=old_sonnet_env)
+        old_sonnet_output = read_pty(old_sonnet, old_sonnet_master, timeout=10)
+        old_sonnet.wait(timeout=5); os.close(old_sonnet_master)
+        require(old_sonnet.returncode == 64 and "INVALID_PARENT_MODEL" in old_sonnet_output, "new session accepted retired Sonnet 5 parent")
+
         legacy_opus_agents = {name: dict(definition) for name, definition in agents.items()}
         legacy_opus_agents["reviewer"]["model"] = "claude-opus-5"
         legacy_opus_agents["security-reviewer"]["model"] = "claude-opus-5"
@@ -1238,9 +1263,89 @@ def main() -> int:
         legacy_fable_worker.wait(timeout=5)
         os.close(legacy_fable_master)
 
+        # A session registered before the Sonnet/Haiku 5.5 route keeps its
+        # pinned implementer/debugger snapshot on resume; only new workers
+        # get the new roster.
+        legacy_sonnet_agents = {name: dict(definition) for name, definition in agents.items()}
+        legacy_sonnet_agents["implementer"]["model"] = "claude-sonnet-5"
+        legacy_sonnet_agents["debugger"]["model"] = "claude-sonnet-5"
+        agents_path.write_text(json.dumps(legacy_sonnet_agents, indent=2) + "\n", encoding="utf-8")
+        parent_model_path.write_text(exact_parent_model, encoding="utf-8")
+        legacy_sonnet_record = base / "legacy sonnet 5 snapshot resume record.json"
+        legacy_sonnet_env = env.copy()
+        legacy_sonnet_env["FAKE_CLAUDE_RECORD"] = str(legacy_sonnet_record)
+        legacy_sonnet_env.pop("FAKE_CLAUDE_CHILD_PID")
+        legacy_sonnet_worker, legacy_sonnet_master = start_pty(
+            [zsh, str(LAUNCHER), str(repo), "--resume", worker_uuid], cwd=repo, env=legacy_sonnet_env
+        )
+        legacy_sonnet_output = read_pty(legacy_sonnet_worker, legacy_sonnet_master, needle="CODEX_PTY_WORKER_READY")
+        require("CODEX_PTY_WORKER_READY" in legacy_sonnet_output, f"Sonnet 5 snapshot did not resume: {legacy_sonnet_output}")
+        wait_for(legacy_sonnet_record)
+        legacy_sonnet_observed = json.loads(legacy_sonnet_record.read_text(encoding="utf-8"))
+        require(
+            json.loads(option_value(legacy_sonnet_observed["argv"], "--agents")) == legacy_sonnet_agents,
+            "Sonnet 5 role snapshot drift",
+        )
+        legacy_sonnet_worker.terminate()
+        legacy_sonnet_worker.wait(timeout=5)
+        os.close(legacy_sonnet_master)
+
+        legacy_sonnet_agents["debugger"]["model"] = "claude-sonnet-5-5"
+        agents_path.write_text(json.dumps(legacy_sonnet_agents, indent=2) + "\n", encoding="utf-8")
+        mixed_sonnet, mixed_sonnet_master = start_pty(
+            [zsh, str(LAUNCHER), str(repo), "--resume", worker_uuid], cwd=repo, env=legacy_sonnet_env
+        )
+        mixed_sonnet_output = read_pty(mixed_sonnet, mixed_sonnet_master, timeout=10)
+        mixed_sonnet.wait(timeout=5)
+        os.close(mixed_sonnet_master)
+        require(mixed_sonnet.returncode == 66 and "WORKER_AGENTS_INVALID" in mixed_sonnet_output,
+                "resume accepted an inconsistent Sonnet role pair")
+
+        # Same rule for the explorer/log-analyzer/test-triager/scout roster:
+        # a pinned Haiku 4.5 snapshot resumes unchanged, but a mixed roster
+        # (some roles upgraded, some not) is rejected.
+        legacy_haiku_agents = {name: dict(definition) for name, definition in agents.items()}
+        for role in ("explorer", "log-analyzer", "test-triager", "scout"):
+            legacy_haiku_agents[role]["model"] = "claude-haiku-4-5-20251001"
+        agents_path.write_text(json.dumps(legacy_haiku_agents, indent=2) + "\n", encoding="utf-8")
+        parent_model_path.write_text(exact_parent_model, encoding="utf-8")
+        legacy_haiku_record = base / "legacy haiku 4.5 snapshot resume record.json"
+        legacy_haiku_env = env.copy()
+        legacy_haiku_env["FAKE_CLAUDE_RECORD"] = str(legacy_haiku_record)
+        legacy_haiku_env.pop("FAKE_CLAUDE_CHILD_PID")
+        legacy_haiku_worker, legacy_haiku_master = start_pty(
+            [zsh, str(LAUNCHER), str(repo), "--resume", worker_uuid], cwd=repo, env=legacy_haiku_env
+        )
+        legacy_haiku_output = read_pty(legacy_haiku_worker, legacy_haiku_master, needle="CODEX_PTY_WORKER_READY")
+        require("CODEX_PTY_WORKER_READY" in legacy_haiku_output, f"Haiku 4.5 snapshot did not resume: {legacy_haiku_output}")
+        wait_for(legacy_haiku_record)
+        legacy_haiku_observed = json.loads(legacy_haiku_record.read_text(encoding="utf-8"))
+        require(
+            json.loads(option_value(legacy_haiku_observed["argv"], "--agents")) == legacy_haiku_agents,
+            "Haiku 4.5 role snapshot drift",
+        )
+        legacy_haiku_worker.terminate()
+        legacy_haiku_worker.wait(timeout=5)
+        os.close(legacy_haiku_master)
+
+        legacy_haiku_agents["scout"]["model"] = "claude-haiku-5-5"
+        agents_path.write_text(json.dumps(legacy_haiku_agents, indent=2) + "\n", encoding="utf-8")
+        mixed_haiku, mixed_haiku_master = start_pty(
+            [zsh, str(LAUNCHER), str(repo), "--resume", worker_uuid], cwd=repo, env=legacy_haiku_env
+        )
+        mixed_haiku_output = read_pty(mixed_haiku, mixed_haiku_master, timeout=10)
+        mixed_haiku.wait(timeout=5)
+        os.close(mixed_haiku_master)
+        require(mixed_haiku.returncode == 66 and "WORKER_AGENTS_INVALID" in mixed_haiku_output,
+                "resume accepted an inconsistent Haiku role pair")
+
         agents_path.write_text(exact_agents_snapshot, encoding="utf-8")
         parent_model_path.write_text(exact_parent_model, encoding="utf-8")
         legacy_agents = {name: definition for name, definition in agents.items() if name != "scout"}
+        for role in ("explorer", "log-analyzer", "test-triager"):
+            legacy_agents[role] = {**legacy_agents[role], "model": "claude-haiku-4-5-20251001"}
+        for role in ("implementer", "debugger"):
+            legacy_agents[role] = {**legacy_agents[role], "model": "claude-sonnet-5"}
         for role in ("reviewer", "security-reviewer"):
             legacy_agents[role] = {**legacy_agents[role], "model": "claude-opus-5"}
         legacy_agents["long-horizon"] = {**legacy_agents["long-horizon"], "model": "claude-fable-5"}
@@ -1378,7 +1483,7 @@ def main() -> int:
         resumed_argv = resumed_observed["argv"]
         require(option_value(resumed_argv, "--resume") == worker_uuid, "Claude resume argument drift")
         require(
-            option_value(resumed_argv, "--model") == "claude-sonnet-5",
+            option_value(resumed_argv, "--model") == "claude-sonnet-5-5",
             "resume ignored pinned parent model",
         )
         require(option_value(resumed_argv, "--effort") == "high", "resume ignored pinned parent effort")

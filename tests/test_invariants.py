@@ -98,12 +98,12 @@ def main() -> int:
     agent_roster = json.loads(read(SKILL / "assets/worker-agents.json"))
 
     expected_agent_models = {
-        "explorer": "claude-haiku-4-5-20251001",
-        "log-analyzer": "claude-haiku-4-5-20251001",
-        "test-triager": "claude-haiku-4-5-20251001",
-        "scout": "claude-haiku-4-5-20251001",
-        "implementer": "claude-sonnet-5",
-        "debugger": "claude-sonnet-5",
+        "explorer": "claude-haiku-5-5",
+        "log-analyzer": "claude-haiku-5-5",
+        "test-triager": "claude-haiku-5-5",
+        "scout": "claude-haiku-5-5",
+        "implementer": "claude-sonnet-5-5",
+        "debugger": "claude-sonnet-5-5",
         "reviewer": "claude-opus-5-5",
         "security-reviewer": "claude-opus-5-5",
         "long-horizon": "claude-fable-5-1",
@@ -219,8 +219,8 @@ def main() -> int:
     require("message.content" not in stage_guard_text, "stage guard inspects transcript content")
 
     require(
-        "CODEX_CLAUDE_PARENT_MODEL:-claude-sonnet-5" in launcher,
-        "Claude Sonnet 5 parent default missing",
+        "CODEX_CLAUDE_PARENT_MODEL:-claude-sonnet-5-5" in launcher,
+        "Claude Sonnet 5.5 parent default missing",
     )
     require("CODEX_CLAUDE_PARENT_EFFORT:-high" in launcher, "high Claude parent effort default missing")
     require("OPUS_PARENT_ROUTE_REQUIRED" in launcher and "parent_route_reason" in launcher, "auditable Opus routing missing")

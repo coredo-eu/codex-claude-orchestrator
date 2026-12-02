@@ -987,16 +987,20 @@ def main() -> int:
         standalone_bin_dir.mkdir()
         standalone_bin = standalone_bin_dir / "claude"
         # Linux runners may ship a multi-call coreutils (uutils) whose `sleep`
-        # refuses to run under another name, so there the stand-in is the Python
-        # interpreter itself; macOS keeps the plain `sleep` symlink.
+        # refuses to run under another name. There the stand-in is a script:
+        # Linux names a script's process after the script file (`claude`).
+        # macOS keeps the plain `sleep` symlink.
         if sys.platform == "darwin":
             os.symlink("/bin/sleep", standalone_bin)
-            standalone_args = [str(standalone_bin), "60"]
         else:
-            os.symlink(os.path.realpath(sys.executable), standalone_bin)
-            standalone_args = [str(standalone_bin), "-c", "import time; time.sleep(60)"]
+            standalone_bin.write_text(
+                '#!/bin/sh\ntrap \'kill "$child" 2>/dev/null; exit 0\' TERM INT\n'
+                '/bin/sleep "$1" &\nchild=$!\nwait "$child"\n',
+                encoding="utf-8",
+            )
+            standalone_bin.chmod(0o755)
         standalone = subprocess.Popen(
-            standalone_args,
+            [str(standalone_bin), "60"],
             cwd=repo,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,

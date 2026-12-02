@@ -986,9 +986,17 @@ def main() -> int:
         standalone_bin_dir = base / "standalone-bin"
         standalone_bin_dir.mkdir()
         standalone_bin = standalone_bin_dir / "claude"
-        os.symlink("/bin/sleep", standalone_bin)
+        # Linux runners may ship a multi-call coreutils (uutils) whose `sleep`
+        # refuses to run under another name, so there the stand-in is the Python
+        # interpreter itself; macOS keeps the plain `sleep` symlink.
+        if sys.platform == "darwin":
+            os.symlink("/bin/sleep", standalone_bin)
+            standalone_args = [str(standalone_bin), "60"]
+        else:
+            os.symlink(os.path.realpath(sys.executable), standalone_bin)
+            standalone_args = [str(standalone_bin), "-c", "import time; time.sleep(60)"]
         standalone = subprocess.Popen(
-            [str(standalone_bin), "60"],
+            standalone_args,
             cwd=repo,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,

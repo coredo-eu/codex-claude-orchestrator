@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/coredo-eu/codex-claude-orchestrator/security/advisories/new
+    about: Use private vulnerability reporting. Do not post credentials, transcripts, or exploit details in a public issue.

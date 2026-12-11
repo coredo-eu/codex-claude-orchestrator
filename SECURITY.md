@@ -22,4 +22,4 @@ mitigation. Never include live tokens or full Claude/Codex session state.
 The launcher is policy enforcement and identity checking, not an operating
 system sandbox. Claude Code, Codex, the shell, installed hooks, project
 instructions, MCP servers, and the target repository remain part of the trusted
-computing base. See the threat model in `README.md` before use.
+computing base. See the boundaries under "How it works" in `README.md` before use.

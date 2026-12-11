@@ -87,7 +87,7 @@ workers. The branches are separate runtime variants — install the one you
 need, and do not merge them.
 
 The plugin keeps your selected Codex model and reasoning level. A Claude
-worker starts with Sonnet 5 at high effort; its optional roles use Haiku,
+worker starts with Sonnet 5.5 at high effort; its optional roles use Haiku,
 Sonnet, Opus, or Fable. Native Codex fallback roles have their own model
 settings. No task must use every role. See the
 [skill](plugins/codex-claude-orchestrator/skills/claude-pty-agents/SKILL.md)

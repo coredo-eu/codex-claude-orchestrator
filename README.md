@@ -1,23 +1,56 @@
 # Codex Claude Orchestrator
 
-## Project family
+A Codex plugin that hands one bounded coding task to Claude Code and brings the result back to Codex for verification, so two agents never edit the same worktree at once.
 
-- [codex-agent-config](https://github.com/coredo-eu/codex-agent-config) — Codex instructions and native specialist profiles.
-- [claude-agent-config](https://github.com/coredo-eu/claude-agent-config) — standalone Claude Code instructions and specialist agents.
-- [codex-claude-orchestrator](https://github.com/coredo-eu/codex-claude-orchestrator) — Codex plugin that delegates local tasks to Claude Code and returns results for Codex verification.
+[![CI](https://github.com/coredo-eu/codex-claude-orchestrator/actions/workflows/ci.yml/badge.svg)](https://github.com/coredo-eu/codex-claude-orchestrator/actions/workflows/ci.yml)
 
-Together, these projects form the **COREDO agent tools family**: two
-configuration packages and one installable Codex plugin. Use each on its own
-or combine them. The orchestrator requires Claude Code, but does not require
-`claude-agent-config`; it supplies its own worker instructions and roles.
+## Quick start
 
-## What it does
+You need Codex and Claude Code installed and authenticated, plus `zsh`, `jq` and Git, on macOS or Linux.
 
-A Codex plugin that delegates a bounded coding task to Claude Code and brings
-its result back to Codex for verification. You give Codex the outcome; Codex
-decides whether delegation helps, gives Claude one local task, and checks the
-changes before calling the work complete. Codex chooses the executor based
-on the task and the cost of delegation. The plugin keeps track of which session owns the work so two agents do not
+```sh
+codex plugin marketplace add coredo-eu/codex-claude-orchestrator --ref main
+codex plugin add codex-claude-orchestrator@codex-claude-orchestrator
+```
+
+Start a new Codex session, then ask:
+
+```text
+Use $codex-claude-orchestrator:claude-pty-agents to fix this bug.
+Give Claude one bounded task and verify its changes before finishing.
+```
+
+Installation notes:
+
+- For an existing marketplace checkout, confirm it is on `main` before
+  installing.
+- The skill also needs the platform locking and process tools it describes.
+  Windows is not supported.
+- The Codex tool shell must provide an interactive PTY and `CODEX_THREAD_ID`.
+  This integration depends on that host behavior, which can change between
+  Codex versions.
+- For automatic executor selection, merge the
+  [opt-in policy](plugins/codex-claude-orchestrator/skills/claude-pty-agents/references/codex-policy-snippet.md)
+  into your existing `AGENTS.md`. Installing the plugin alone does not change
+  your instructions or install the optional native agent profiles from
+  [codex-agent-config](https://github.com/coredo-eu/codex-agent-config).
+
+## How it works
+
+You give Codex the outcome. Codex decides whether delegation helps, gives
+Claude Code one local task, and checks the changes before calling the work
+complete.
+
+```mermaid
+flowchart LR
+    You["You give Codex an outcome"] --> Codex["Codex decides whether to delegate"]
+    Codex -->|"one bounded local stage"| Claude["Claude Code worker"]
+    Claude -->|"changes and evidence"| Verify["Codex verifies the result"]
+    Verify --> Done["Work is reported complete"]
+```
+
+Codex chooses the executor based on the task and the cost of delegation. The
+plugin keeps track of which session owns the work, so two agents do not
 accidentally edit the same worktree.
 
 | Component | Responsibility |
@@ -63,37 +96,6 @@ for the exact routes.
 The [plugin manifest](plugins/codex-claude-orchestrator/.codex-plugin/plugin.json)
 records the version shipped by this branch.
 
-## Installation
-
-You need Codex and Claude Code installed and authenticated, plus `zsh`, `jq`,
-Git and the platform locking/process tools described in the skill. Use macOS
-or Linux; Windows is not supported. The Codex tool shell must provide an
-interactive PTY and `CODEX_THREAD_ID` — this integration depends on that host
-behavior, which can change between Codex versions.
-
-```sh
-codex plugin marketplace add coredo-eu/codex-claude-orchestrator --ref main
-codex plugin add codex-claude-orchestrator@codex-claude-orchestrator
-```
-
-For an existing marketplace checkout, confirm it is on `main` before
-installing.
-
-## Usage
-
-Start a new Codex session after installation, then ask:
-
-```text
-Use $codex-claude-orchestrator:claude-pty-agents to fix this bug.
-Give Claude one bounded task and verify its changes before finishing.
-```
-
-For automatic executor selection, merge the
-[opt-in policy](plugins/codex-claude-orchestrator/skills/claude-pty-agents/references/codex-policy-snippet.md)
-into your existing `AGENTS.md`. Installing the plugin alone does not change
-your instructions or install the optional native agent profiles from
-[codex-agent-config](https://github.com/coredo-eu/codex-agent-config).
-
 ## Validation
 
 Run the deterministic checks without a real Claude session or credentials:
@@ -106,11 +108,24 @@ The checks use temporary state and fake worker processes. CI runs them on
 macOS and Linux; real CLI compatibility still depends on your installed
 Codex and Claude Code versions.
 
+## Project family
+
+- [codex-agent-config](https://github.com/coredo-eu/codex-agent-config) — Codex instructions and native specialist profiles.
+- [claude-agent-config](https://github.com/coredo-eu/claude-agent-config) — standalone Claude Code instructions and specialist agents.
+- [codex-claude-orchestrator](https://github.com/coredo-eu/codex-claude-orchestrator) — Codex plugin that delegates local tasks to Claude Code and returns results for Codex verification.
+
+Together, these projects form the **COREDO agent tools family**: two
+configuration packages and one installable Codex plugin. Use each on its own
+or combine them. The orchestrator requires Claude Code, but does not require
+`claude-agent-config`; it supplies its own worker instructions and roles.
+
 ## Further reading
 
 - [Worker lifecycle, model routes, setup and recovery](plugins/codex-claude-orchestrator/skills/claude-pty-agents/SKILL.md)
 - [Optional executor-selection policy](plugins/codex-claude-orchestrator/skills/claude-pty-agents/references/codex-policy-snippet.md)
 - [Security and limitations](SECURITY.md)
 - [Contributing](CONTRIBUTING.md)
-- [claude-agent-config](https://github.com/coredo-eu/claude-agent-config): configuration for standalone Claude Code.
-- [codex-agent-config](https://github.com/coredo-eu/codex-agent-config): portable instructions and optional native specialist profiles.
+
+## License
+
+[MIT](LICENSE).

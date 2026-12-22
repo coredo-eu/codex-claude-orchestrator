@@ -102,11 +102,11 @@ def main() -> int:
         "log-analyzer": "claude-haiku-5-5",
         "test-triager": "claude-haiku-5-5",
         "scout": "claude-haiku-5-5",
-        "implementer": "claude-sonnet-5-5",
-        "debugger": "claude-sonnet-5-5",
-        "reviewer": "claude-opus-5-5",
-        "security-reviewer": "claude-opus-5-5",
-        "long-horizon": "claude-fable-5-1",
+        "implementer": "claude-opus-5-6",
+        "debugger": "claude-opus-5-6",
+        "reviewer": "claude-opus-5-6",
+        "security-reviewer": "claude-opus-5-6",
+        "long-horizon": "claude-fable-5-2",
     }
     expected_agent_efforts = {
         "explorer": None,
@@ -181,7 +181,7 @@ def main() -> int:
     require("choose the method" in worker_prompt.casefold(), "worker prompt does not grant method choice")
     require("launcher enforces their roles and models" in worker_prompt, "runtime routing boundary missing")
     require("Read-only Haiku roles may be chosen" in worker_prompt, "cost-aware proactive delegation missing")
-    require("Sonnet and Opus roles follow their specific descriptions" in worker_prompt, "expensive role routing is not bounded")
+    require("Opus roles follow their specific descriptions" in worker_prompt, "expensive role routing is not bounded")
     require("Roles are routes, not a mandatory pipeline" in worker_prompt, "optional role topology missing")
     require("checkpoint neither" in worker_prompt and "transfers custody" in worker_prompt, "checkpoint authority boundary missing")
     require(len(worker_prompt.split()) <= 290, "worker prompt is no longer lean")
@@ -205,6 +205,8 @@ def main() -> int:
         require(role in router_text and model in router_text, f"router mapping missing: {role}")
     require('"permissionDecision":"deny"' in router_text, "router lacks a blocking decision")
     require("subagent_type" in router_text, "router does not inspect the requested role")
+    for surface, text in (("router", router_text), ("roster", json.dumps(agent_roster)), ("worker prompt", worker_prompt), ("SKILL", skill_text)):
+        require("sonnet" not in text.casefold(), f"retired Sonnet route remains in the {surface}")
     for marker in (
         'permissionDecision:"deny"',
         "cache_read_input_tokens",
@@ -219,8 +221,8 @@ def main() -> int:
     require("message.content" not in stage_guard_text, "stage guard inspects transcript content")
 
     require(
-        "CODEX_CLAUDE_PARENT_MODEL:-claude-sonnet-5-5" in launcher,
-        "Claude Sonnet 5.5 parent default missing",
+        "CODEX_CLAUDE_PARENT_MODEL:-claude-opus-5-6" in launcher,
+        "Claude Opus 5.6 parent default missing",
     )
     require("CODEX_CLAUDE_PARENT_EFFORT:-high" in launcher, "high Claude parent effort default missing")
     require("OPUS_PARENT_ROUTE_REQUIRED" in launcher and "parent_route_reason" in launcher, "auditable Opus routing missing")

@@ -92,16 +92,16 @@ def main() -> int:
     agent_roster = json.loads(read(SKILL / "assets/worker-agents.json"))
 
     expected_agent_models = {
-        "explorer": "claude-haiku-4-5-20251001",
-        "codeindexer-explorer": "claude-sonnet-5",
-        "scout": "claude-haiku-4-5-20251001",
-        "log-analyzer": "claude-haiku-4-5-20251001",
-        "test-triager": "claude-haiku-4-5-20251001",
-        "implementer": "claude-sonnet-5",
-        "debugger": "claude-sonnet-5",
-        "reviewer": "claude-opus-5-5",
-        "security-reviewer": "claude-opus-5-5",
-        "long-horizon": "claude-fable-5-1",
+        "explorer": "claude-haiku-5-5",
+        "codeindexer-explorer": "claude-opus-5-6",
+        "scout": "claude-haiku-5-5",
+        "log-analyzer": "claude-haiku-5-5",
+        "test-triager": "claude-haiku-5-5",
+        "implementer": "claude-opus-5-6",
+        "debugger": "claude-opus-5-6",
+        "reviewer": "claude-opus-5-6",
+        "security-reviewer": "claude-opus-5-6",
+        "long-horizon": "claude-fable-5-2",
     }
     expected_agent_efforts = {
         "explorer": None,
@@ -185,7 +185,7 @@ def main() -> int:
     require("CodeIndexer is optional" in worker_prompt and "verify material indexed findings in source" in worker_prompt, "lean CodeIndexer contract missing")
     require("roles are routes, not a mandatory pipeline" in worker_prompt.casefold(), "optional proactive role topology missing")
     require("Read-only Haiku roles may be chosen" in worker_prompt, "cost-aware proactive delegation missing")
-    require("Sonnet and Opus roles" in worker_prompt and "specific descriptions" in worker_prompt, "expensive role routing is not bounded")
+    require("Opus roles" in worker_prompt and "specific descriptions" in worker_prompt, "expensive role routing is not bounded")
     require("checkpoint neither" in worker_prompt and "transfers custody" in worker_prompt, "checkpoint authority boundary missing")
     require(len(worker_prompt.split()) <= 290, "worker prompt is no longer lean")
     assignment_headings = (
@@ -220,13 +220,15 @@ def main() -> int:
     require("subagent_type" in router_text, "router does not inspect the requested role")
     require("test-triager|scout" in router_text, "new Haiku scout role is not router-enforced")
     require(
-        'codeindexer-explorer) expected_model="claude-sonnet-5"' in router_text,
-        "codeindexer-explorer Sonnet route is not router-enforced",
+        'codeindexer-explorer) expected_model="claude-opus-5-6"' in router_text,
+        "codeindexer-explorer Opus route is not router-enforced",
     )
+    for surface, text in (("router", router_text), ("roster", json.dumps(agent_roster)), ("worker prompt", worker_prompt), ("SKILL", skill_text)):
+        require("sonnet" not in text.casefold(), f"retired Sonnet route remains in the {surface}")
 
     require(
-        "CODEX_CLAUDE_PARENT_MODEL:-claude-sonnet-5" in launcher,
-        "Claude Sonnet 5 parent default missing",
+        "CODEX_CLAUDE_PARENT_MODEL:-claude-opus-5-6" in launcher,
+        "Claude Opus 5.6 parent default missing",
     )
     require('CODEX_CLAUDE_PARENT_EFFORT:-high' in launcher, "high Claude parent effort default missing")
     require("OPUS_PARENT_ROUTE_REQUIRED" in launcher and "parent_route_reason" in launcher, "auditable Opus routing missing")

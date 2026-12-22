@@ -228,6 +228,26 @@ print("isolated native result")
     path.chmod(0o755)
 
 
+# The roster generation that preceded the current routes. New sessions reject
+# it; a registration whose snapshot still names it resumes unchanged.
+PREVIOUS_AGENT_MODELS = {
+    "explorer": "claude-haiku-4-5-20251001",
+    "codeindexer-explorer": "claude-sonnet-5",
+    "scout": "claude-haiku-4-5-20251001",
+    "log-analyzer": "claude-haiku-4-5-20251001",
+    "test-triager": "claude-haiku-4-5-20251001",
+    "implementer": "claude-sonnet-5",
+    "debugger": "claude-sonnet-5",
+    "reviewer": "claude-opus-5-5",
+    "security-reviewer": "claude-opus-5-5",
+    "long-horizon": "claude-fable-5-1",
+}
+
+
+def with_models(agents: dict, models: dict) -> dict:
+    return {name: {**definition, "model": models[name]} for name, definition in agents.items()}
+
+
 def main() -> int:
     zsh = shutil.which("zsh")
     jq = shutil.which("jq")
@@ -235,14 +255,16 @@ def main() -> int:
     require(bool(zsh and jq and git), "zsh, jq, and git are required for runtime tests")
 
     route_models = {
-        "explorer": "claude-haiku-4-5-20251001",
-        "log-analyzer": "claude-haiku-4-5-20251001",
-        "test-triager": "claude-haiku-4-5-20251001",
-        "implementer": "claude-sonnet-5",
-        "debugger": "claude-sonnet-5",
-        "reviewer": "claude-opus-5-5",
-        "security-reviewer": "claude-opus-5-5",
-        "long-horizon": "claude-fable-5-1",
+        "explorer": "claude-haiku-5-5",
+        "codeindexer-explorer": "claude-opus-5-6",
+        "scout": "claude-haiku-5-5",
+        "log-analyzer": "claude-haiku-5-5",
+        "test-triager": "claude-haiku-5-5",
+        "implementer": "claude-opus-5-6",
+        "debugger": "claude-opus-5-6",
+        "reviewer": "claude-opus-5-6",
+        "security-reviewer": "claude-opus-5-6",
+        "long-horizon": "claude-fable-5-2",
     }
     for role, model in route_models.items():
         for supplied_model in (None, model):
@@ -304,6 +326,15 @@ def main() -> int:
             }
         ),
         "not-json",
+    ) + tuple(
+        json.dumps(
+            {
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Agent",
+                "tool_input": {"subagent_type": role, "model": model},
+            }
+        )
+        for role, model in PREVIOUS_AGENT_MODELS.items()
     )
     for payload in denied_route_inputs:
         routed = subprocess.run(
@@ -547,16 +578,16 @@ def main() -> int:
         lease = Path(ready["lease"])
         require(ready["root"] == str(repo), "ready marker did not preserve a root containing spaces")
         expected_agent_models = {
-            "explorer": "claude-haiku-4-5-20251001",
-            "codeindexer-explorer": "claude-sonnet-5",
-            "scout": "claude-haiku-4-5-20251001",
-            "log-analyzer": "claude-haiku-4-5-20251001",
-            "test-triager": "claude-haiku-4-5-20251001",
-            "implementer": "claude-sonnet-5",
-            "debugger": "claude-sonnet-5",
-            "reviewer": "claude-opus-5-5",
-            "security-reviewer": "claude-opus-5-5",
-            "long-horizon": "claude-fable-5-1",
+            "explorer": "claude-haiku-5-5",
+            "codeindexer-explorer": "claude-opus-5-6",
+            "scout": "claude-haiku-5-5",
+            "log-analyzer": "claude-haiku-5-5",
+            "test-triager": "claude-haiku-5-5",
+            "implementer": "claude-opus-5-6",
+            "debugger": "claude-opus-5-6",
+            "reviewer": "claude-opus-5-6",
+            "security-reviewer": "claude-opus-5-6",
+            "long-horizon": "claude-fable-5-2",
         }
         expected_agent_efforts = {
             "explorer": None,
@@ -582,7 +613,7 @@ def main() -> int:
         require(ready["parent_effort"] == "high", "default parent effort missing from READY")
         require(
             ready["parent_route"] == {"class": "ordinary", "reason": "bounded_local_outcome"},
-            "default Sonnet route metadata missing from READY",
+            "default parent route metadata missing from READY",
         )
         require(ready["admission_state"] == "idle_unreserved", "explicit idle launch acquired write admission")
         require(ready["agent_models"] == expected_agent_models, "ready marker model roster drift")
@@ -599,7 +630,7 @@ def main() -> int:
         require(observed["disable_explore_plan"] == "1", "built-in Explore/Plan agents were not disabled")
         require(observed["disable_git_instructions"] == "1", "automatic Git instructions were not disabled")
         require(observed["claude_config_dir"] is None, "ambient Claude profile leaked into the worker")
-        require(option_value(argv, "--model") == "claude-sonnet-5", "parent model is not Claude Sonnet 5")
+        require(option_value(argv, "--model") == "claude-opus-5-6", "parent model is not Claude Opus 5.6")
         require(option_value(argv, "--effort") == "high", "parent effort is not high")
         agents = json.loads(option_value(argv, "--agents"))
         require(
@@ -1093,12 +1124,34 @@ def main() -> int:
         rejected_opus_output = read_pty(rejected_opus, rejected_opus_master, timeout=10)
         rejected_opus.wait(timeout=5); os.close(rejected_opus_master)
         require(rejected_opus.returncode == 64 and "OPUS_PARENT_ROUTE_REQUIRED" in rejected_opus_output, "unrouted Opus parent was accepted")
-        old_opus_env = env.copy()
-        old_opus_env.update({"CODEX_THREAD_ID": "opus-old-thread", "FAKE_CLAUDE_RECORD": str(base / "opus-old.json"), "CODEX_CLAUDE_PARENT_MODEL": "claude-opus-5", "CODEX_CLAUDE_PARENT_ROUTE_CLASS": "judgment", "CODEX_CLAUDE_PARENT_ROUTE_REASON": "independent_review"})
-        old_opus, old_opus_master = start_pty([zsh, str(LAUNCHER), str(opus_root)], cwd=opus_root, env=old_opus_env)
-        old_opus_output = read_pty(old_opus, old_opus_master, timeout=10)
-        old_opus.wait(timeout=5); os.close(old_opus_master)
-        require(old_opus.returncode == 64 and "INVALID_PARENT_MODEL" in old_opus_output, "new session accepted retired Opus 5 parent")
+        for retired_parent in ("claude-opus-5", "claude-sonnet-5", "sonnet"):
+            retired_env = env.copy()
+            retired_env.update({"CODEX_THREAD_ID": "retired-parent-thread", "FAKE_CLAUDE_RECORD": str(base / "retired-parent.json"), "CODEX_CLAUDE_PARENT_MODEL": retired_parent, "CODEX_CLAUDE_PARENT_ROUTE_CLASS": "judgment", "CODEX_CLAUDE_PARENT_ROUTE_REASON": "independent_review"})
+            retired, retired_master = start_pty([zsh, str(LAUNCHER), str(opus_root)], cwd=opus_root, env=retired_env)
+            retired_output = read_pty(retired, retired_master, timeout=10)
+            retired.wait(timeout=5); os.close(retired_master)
+            require(retired.returncode == 64 and "INVALID_PARENT_MODEL" in retired_output, f"new session accepted retired parent {retired_parent}")
+
+        # A new session never starts from a retired roster, whether it names
+        # the previous exact models or the historical aliases.
+        old_roster_skill = base / "old roster skill"
+        shutil.copytree(SCRIPTS.parent, old_roster_skill)
+        old_roster_path = old_roster_skill / "assets/worker-agents.json"
+        shipped_agents = json.loads(old_roster_path.read_text(encoding="utf-8"))
+        alias_models = {name: model.split("-")[1] for name, model in PREVIOUS_AGENT_MODELS.items()}
+        for roster_name, roster_models in (("previous", PREVIOUS_AGENT_MODELS), ("alias", alias_models)):
+            old_roster_path.write_text(json.dumps(with_models(shipped_agents, roster_models), indent=2) + "\n", encoding="utf-8")
+            old_roster_record = base / f"old-roster-{roster_name}.json"
+            old_roster_env = env.copy()
+            old_roster_env.update({"CODEX_THREAD_ID": "old-roster-thread", "FAKE_CLAUDE_RECORD": str(old_roster_record)})
+            old_roster_env.pop("FAKE_CLAUDE_CHILD_PID", None)
+            old_roster, old_roster_master = start_pty(
+                [zsh, str(old_roster_skill / "scripts/launch-worker.zsh"), str(opus_root)], cwd=opus_root, env=old_roster_env
+            )
+            old_roster_output = read_pty(old_roster, old_roster_master, timeout=10)
+            old_roster.wait(timeout=5); os.close(old_roster_master)
+            require(old_roster.returncode == 66 and "WORKER_AGENTS_INVALID" in old_roster_output, f"new session accepted the {roster_name} roster: {old_roster_output}")
+            require(not old_roster_record.exists(), f"Claude started from the {roster_name} roster")
 
         # A different Codex thread remains a separate principal. Root write
         # serialization happens only when either live worker is assigned.
@@ -1437,9 +1490,10 @@ def main() -> int:
             "claude-opus-5-5": "opus",
             "claude-fable-5-1": "fable",
         }
+        previous_agents = with_models(agents, PREVIOUS_AGENT_MODELS)
         alias_agents = {
             name: {**definition, "model": alias_by_model[definition["model"]]}
-            for name, definition in agents.items()
+            for name, definition in previous_agents.items()
         }
         alias_agents["reviewer"]["effort"] = "high"
         agents_path.write_text(json.dumps(alias_agents, indent=2) + "\n", encoding="utf-8")
@@ -1474,7 +1528,31 @@ def main() -> int:
         alias_worker.wait(timeout=5)
         os.close(alias_master)
 
-        legacy_opus_agents = {name: dict(definition) for name, definition in agents.items()}
+        # A session registered under the previous exact roster keeps both its
+        # parent and its role models on resume.
+        agents_path.write_text(json.dumps(previous_agents, indent=2) + "\n", encoding="utf-8")
+        parent_model_path.write_text("claude-sonnet-5\n", encoding="utf-8")
+        previous_record = base / "previous roster snapshot resume record.json"
+        previous_env = env.copy()
+        previous_env["FAKE_CLAUDE_RECORD"] = str(previous_record)
+        previous_env.pop("FAKE_CLAUDE_CHILD_PID")
+        previous_worker, previous_master = start_pty(
+            [zsh, str(LAUNCHER), str(repo), "--resume", worker_uuid], cwd=repo, env=previous_env
+        )
+        previous_output = read_pty(previous_worker, previous_master, needle="CODEX_PTY_WORKER_READY")
+        require("CODEX_PTY_WORKER_READY" in previous_output, f"previous roster snapshot did not resume: {previous_output}")
+        wait_for(previous_record)
+        previous_observed = json.loads(previous_record.read_text(encoding="utf-8"))
+        require(option_value(previous_observed["argv"], "--model") == "claude-sonnet-5", "previous parent snapshot drift")
+        require(
+            json.loads(option_value(previous_observed["argv"], "--agents")) == previous_agents,
+            "previous role snapshot drift",
+        )
+        previous_worker.terminate()
+        previous_worker.wait(timeout=5)
+        os.close(previous_master)
+
+        legacy_opus_agents = {name: dict(definition) for name, definition in previous_agents.items()}
         legacy_opus_agents["reviewer"]["model"] = "claude-opus-5"
         legacy_opus_agents["security-reviewer"]["model"] = "claude-opus-5"
         agents_path.write_text(json.dumps(legacy_opus_agents, indent=2) + "\n", encoding="utf-8")
@@ -1510,12 +1588,25 @@ def main() -> int:
         require(mixed_opus.returncode == 66 and "WORKER_AGENTS_INVALID" in mixed_output,
                 "resume accepted an inconsistent Opus role pair")
 
+        # A snapshot is pinned to one roster generation, never a blend.
+        blended_agents = {name: dict(definition) for name, definition in previous_agents.items()}
+        blended_agents["explorer"]["model"] = expected_agent_models["explorer"]
+        agents_path.write_text(json.dumps(blended_agents, indent=2) + "\n", encoding="utf-8")
+        blended, blended_master = start_pty(
+            [zsh, str(LAUNCHER), str(repo), "--resume", worker_uuid], cwd=repo, env=legacy_opus_env
+        )
+        blended_output = read_pty(blended, blended_master, timeout=10)
+        blended.wait(timeout=5)
+        os.close(blended_master)
+        require(blended.returncode == 66 and "WORKER_AGENTS_INVALID" in blended_output,
+                "resume accepted a roster blending two generations")
+
         # A session registered before the Fable 5.1 route keeps its pinned
         # long-horizon snapshot on resume; only new workers get the new roster.
-        legacy_fable_agents = {name: dict(definition) for name, definition in agents.items()}
+        legacy_fable_agents = {name: dict(definition) for name, definition in previous_agents.items()}
         legacy_fable_agents["long-horizon"]["model"] = "claude-fable-5"
         agents_path.write_text(json.dumps(legacy_fable_agents, indent=2) + "\n", encoding="utf-8")
-        parent_model_path.write_text(exact_parent_model, encoding="utf-8")
+        parent_model_path.write_text("claude-sonnet-5\n", encoding="utf-8")
         legacy_fable_record = base / "legacy fable 5 snapshot resume record.json"
         legacy_fable_env = env.copy()
         legacy_fable_env["FAKE_CLAUDE_RECORD"] = str(legacy_fable_record)
@@ -1599,7 +1690,7 @@ def main() -> int:
         resumed_argv = resumed_observed["argv"]
         require(option_value(resumed_argv, "--resume") == worker_uuid, "Claude resume argument drift")
         require(
-            option_value(resumed_argv, "--model") == "claude-sonnet-5",
+            option_value(resumed_argv, "--model") == "claude-opus-5-6",
             "resume ignored pinned parent model",
         )
         require(option_value(resumed_argv, "--effort") == "high", "resume ignored pinned parent effort")
@@ -1632,7 +1723,7 @@ def main() -> int:
         schema_path = registration_dir / "runtime_schema_version"
         counter_path = registration_dir / "health/agent_calls_by_role.json"
         schema_path.write_text("5\n", encoding="utf-8")
-        old_agents = {name: definition for name, definition in agents.items() if name not in {"codeindexer-explorer", "scout"}}
+        old_agents = {name: definition for name, definition in previous_agents.items() if name not in {"codeindexer-explorer", "scout"}}
         old_agents["reviewer"] = {**old_agents["reviewer"], "effort": "medium", "model": "claude-opus-5"}
         old_agents["security-reviewer"] = {**old_agents["security-reviewer"], "model": "claude-opus-5"}
         old_agents["long-horizon"] = {**old_agents["long-horizon"], "model": "claude-fable-5"}

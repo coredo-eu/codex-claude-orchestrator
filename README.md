@@ -59,8 +59,8 @@ the full execution reference; the
 still owns the complete transport and recovery procedure.
 
 The plugin keeps your selected Codex model and reasoning level. A Claude
-worker starts with Sonnet 5 at high effort; its optional roles use Haiku,
-Sonnet, Opus, or Fable. Native Codex fallback roles have their own model
+worker starts with Opus 5.6 at high effort; its optional roles use Haiku,
+Opus, or Fable. Native Codex fallback roles have their own model
 settings. No task must use every role. See the
 [skill](plugins/codex-claude-orchestrator/skills/claude-pty-agents/SKILL.md)
 for the exact routes.

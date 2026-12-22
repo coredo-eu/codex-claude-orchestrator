@@ -1247,7 +1247,18 @@ def main() -> int:
         # process visible as "claude", which is exactly what the removed
         # cwd scan matched on.
         standalone_claude = standalone_dir / "claude"
-        standalone_claude.symlink_to("/bin/sleep")
+        # Linux runners may ship a multi-call coreutils (uutils) whose `sleep`
+        # refuses to run under another name. There the stand-in is a script:
+        # Linux names a script's process after the script file (`claude`).
+        if sys.platform == "darwin":
+            standalone_claude.symlink_to("/bin/sleep")
+        else:
+            standalone_claude.write_text(
+                '#!/bin/sh\ntrap \'kill "$child" 2>/dev/null; exit 0\' TERM INT\n'
+                '/bin/sleep "$1" &\nchild=$!\nwait "$child"\n',
+                encoding="utf-8",
+            )
+            standalone_claude.chmod(0o755)
         standalone = subprocess.Popen([str(standalone_claude), "300"], cwd=repo)
         try:
             observed_comm = subprocess.run(

@@ -2,7 +2,7 @@ name: safe-self-check
 
 on:
   push:
-    branches: [main, codeindexer]
+    branches: [codeindexer]
   pull_request:
 
 permissions:

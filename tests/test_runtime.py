@@ -43,8 +43,23 @@ def require(condition: bool, message: str) -> None:
         raise AssertionError(message)
 
 
+# A launch takes 4 to 8 s on a hosted macOS runner, so a limit of 10 s failed now and then.
+# Every wait below ends as soon as its event happens; only a real hang takes this long.
+WAIT_SECONDS = 60.0
+# macOS drops unread terminal output when the last descriptor of the terminal closes with the
+# child. The test therefore keeps its own one open until read_pty has seen the child exit.
+OPEN_TERMINALS: dict[int, int] = {}
+
+
+def close_terminal(master: int) -> None:
+    slave = OPEN_TERMINALS.pop(master, None)
+    if slave is not None:
+        os.close(slave)
+
+
 def start_pty(command: list[str], *, cwd: Path, env: dict[str, str]) -> tuple[subprocess.Popen[bytes], int]:
     master, slave = pty.openpty()
+    close_terminal(master)  # an earlier terminal whose master had the same number
     process = subprocess.Popen(
         command,
         cwd=cwd,
@@ -54,11 +69,11 @@ def start_pty(command: list[str], *, cwd: Path, env: dict[str, str]) -> tuple[su
         stderr=slave,
         start_new_session=True,
     )
-    os.close(slave)
+    OPEN_TERMINALS[master] = slave
     return process, master
 
 
-def read_pty(process: subprocess.Popen[bytes], master: int, *, needle: str | None = None, timeout: float = 10.0) -> str:
+def read_pty(process: subprocess.Popen[bytes], master: int, *, needle: str | None = None, timeout: float = WAIT_SECONDS) -> str:
     deadline = time.monotonic() + timeout
     chunks: list[bytes] = []
     while time.monotonic() < deadline:
@@ -80,10 +95,12 @@ def read_pty(process: subprocess.Popen[bytes], master: int, *, needle: str | Non
                     return text
         if process.poll() is not None and not ready:
             break
+    if process.poll() is not None:
+        close_terminal(master)
     return b"".join(chunks).decode("utf-8", errors="replace")
 
 
-def wait_for(path: Path, timeout: float = 10.0) -> None:
+def wait_for(path: Path, timeout: float = WAIT_SECONDS) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if path.exists():
@@ -100,7 +117,7 @@ def process_is_live(pid: int) -> bool:
     return observed.returncode == 0 and bool(state) and not state.startswith("Z")
 
 
-def wait_for_process_exit(pid: int, timeout: float = 10.0) -> None:
+def wait_for_process_exit(pid: int, timeout: float = WAIT_SECONDS) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if not process_is_live(pid):
@@ -465,7 +482,7 @@ def main() -> int:
             encoding="utf-8",
         )
         invalid_mcp, invalid_mcp_master = start_pty([zsh, str(LAUNCHER), str(repo)], cwd=repo, env=env)
-        invalid_mcp_output = read_pty(invalid_mcp, invalid_mcp_master, timeout=10)
+        invalid_mcp_output = read_pty(invalid_mcp, invalid_mcp_master, timeout=WAIT_SECONDS)
         invalid_mcp.wait(timeout=5)
         os.close(invalid_mcp_master)
         require(
@@ -556,7 +573,7 @@ def main() -> int:
             cwd=custom_repo,
             env=mismatched_env,
         )
-        mismatched_output = read_pty(mismatched_worker, mismatched_master, timeout=10)
+        mismatched_output = read_pty(mismatched_worker, mismatched_master, timeout=WAIT_SECONDS)
         mismatched_worker.wait(timeout=5)
         os.close(mismatched_master)
         require(
@@ -756,7 +773,7 @@ def main() -> int:
         same_thread_worker, same_thread_master = start_pty(
             [zsh, str(LAUNCHER), str(repo)], cwd=repo, env=same_thread_env
         )
-        same_thread_output = read_pty(same_thread_worker, same_thread_master, timeout=10)
+        same_thread_output = read_pty(same_thread_worker, same_thread_master, timeout=WAIT_SECONDS)
         same_thread_worker.wait(timeout=5)
         os.close(same_thread_master)
         require(
@@ -843,7 +860,7 @@ def main() -> int:
         blocked_third, blocked_third_master = start_pty(
             [zsh, str(LAUNCHER), str(admission_roots[2])], cwd=admission_roots[2], env=third_env
         )
-        blocked_third_output = read_pty(blocked_third, blocked_third_master, timeout=10)
+        blocked_third_output = read_pty(blocked_third, blocked_third_master, timeout=WAIT_SECONDS)
         blocked_third.wait(timeout=5)
         os.close(blocked_third_master)
         require(
@@ -973,7 +990,7 @@ def main() -> int:
             cwd=admission_roots[0],
             env=operator_env,
         )
-        blocked_orphan_output = read_pty(blocked_orphan, blocked_orphan_master, timeout=10)
+        blocked_orphan_output = read_pty(blocked_orphan, blocked_orphan_master, timeout=WAIT_SECONDS)
         blocked_orphan.wait(timeout=5)
         os.close(blocked_orphan_master)
         require(
@@ -1087,7 +1104,7 @@ def main() -> int:
             cwd=admission_roots[0],
             env=admission_workers[0][3],
         )
-        abandoned_resume_output = read_pty(abandoned_resume, abandoned_resume_master, timeout=10)
+        abandoned_resume_output = read_pty(abandoned_resume, abandoned_resume_master, timeout=WAIT_SECONDS)
         abandoned_resume.wait(timeout=5)
         os.close(abandoned_resume_master)
         require(
@@ -1121,14 +1138,14 @@ def main() -> int:
         rejected_opus_env = env.copy()
         rejected_opus_env.update({"CODEX_THREAD_ID": "opus-reject-thread", "FAKE_CLAUDE_RECORD": str(base / "opus-reject.json"), "CODEX_CLAUDE_PARENT_MODEL": "claude-opus-5-5"})
         rejected_opus, rejected_opus_master = start_pty([zsh, str(LAUNCHER), str(opus_root)], cwd=opus_root, env=rejected_opus_env)
-        rejected_opus_output = read_pty(rejected_opus, rejected_opus_master, timeout=10)
+        rejected_opus_output = read_pty(rejected_opus, rejected_opus_master, timeout=WAIT_SECONDS)
         rejected_opus.wait(timeout=5); os.close(rejected_opus_master)
         require(rejected_opus.returncode == 64 and "OPUS_PARENT_ROUTE_REQUIRED" in rejected_opus_output, "unrouted Opus parent was accepted")
         for retired_parent in ("claude-opus-5", "claude-sonnet-5", "sonnet"):
             retired_env = env.copy()
             retired_env.update({"CODEX_THREAD_ID": "retired-parent-thread", "FAKE_CLAUDE_RECORD": str(base / "retired-parent.json"), "CODEX_CLAUDE_PARENT_MODEL": retired_parent, "CODEX_CLAUDE_PARENT_ROUTE_CLASS": "judgment", "CODEX_CLAUDE_PARENT_ROUTE_REASON": "independent_review"})
             retired, retired_master = start_pty([zsh, str(LAUNCHER), str(opus_root)], cwd=opus_root, env=retired_env)
-            retired_output = read_pty(retired, retired_master, timeout=10)
+            retired_output = read_pty(retired, retired_master, timeout=WAIT_SECONDS)
             retired.wait(timeout=5); os.close(retired_master)
             require(retired.returncode == 64 and "INVALID_PARENT_MODEL" in retired_output, f"new session accepted retired parent {retired_parent}")
 
@@ -1148,7 +1165,7 @@ def main() -> int:
             old_roster, old_roster_master = start_pty(
                 [zsh, str(old_roster_skill / "scripts/launch-worker.zsh"), str(opus_root)], cwd=opus_root, env=old_roster_env
             )
-            old_roster_output = read_pty(old_roster, old_roster_master, timeout=10)
+            old_roster_output = read_pty(old_roster, old_roster_master, timeout=WAIT_SECONDS)
             old_roster.wait(timeout=5); os.close(old_roster_master)
             require(old_roster.returncode == 66 and "WORKER_AGENTS_INVALID" in old_roster_output, f"new session accepted the {roster_name} roster: {old_roster_output}")
             require(not old_roster_record.exists(), f"Claude started from the {roster_name} roster")
@@ -1225,7 +1242,7 @@ def main() -> int:
         duplicate, duplicate_master = start_pty(
             [zsh, str(LAUNCHER), str(repo), "--resume", contender_uuid], cwd=repo, env=duplicate_env
         )
-        duplicate_output = read_pty(duplicate, duplicate_master, timeout=10)
+        duplicate_output = read_pty(duplicate, duplicate_master, timeout=WAIT_SECONDS)
         duplicate.wait(timeout=5)
         os.close(duplicate_master)
         require(
@@ -1593,7 +1610,7 @@ def main() -> int:
         mixed_opus, mixed_master = start_pty(
             [zsh, str(LAUNCHER), str(repo), "--resume", worker_uuid], cwd=repo, env=legacy_opus_env
         )
-        mixed_output = read_pty(mixed_opus, mixed_master, timeout=10)
+        mixed_output = read_pty(mixed_opus, mixed_master, timeout=WAIT_SECONDS)
         mixed_opus.wait(timeout=5)
         os.close(mixed_master)
         require(mixed_opus.returncode == 66 and "WORKER_AGENTS_INVALID" in mixed_output,
@@ -1606,7 +1623,7 @@ def main() -> int:
         blended, blended_master = start_pty(
             [zsh, str(LAUNCHER), str(repo), "--resume", worker_uuid], cwd=repo, env=legacy_opus_env
         )
-        blended_output = read_pty(blended, blended_master, timeout=10)
+        blended_output = read_pty(blended, blended_master, timeout=WAIT_SECONDS)
         blended.wait(timeout=5)
         os.close(blended_master)
         require(blended.returncode == 66 and "WORKER_AGENTS_INVALID" in blended_output,
@@ -1647,7 +1664,7 @@ def main() -> int:
         wrong_thread, wrong_thread_master = start_pty(
             [zsh, str(LAUNCHER), str(repo), "--resume", worker_uuid], cwd=repo, env=wrong_thread_env
         )
-        wrong_thread_output = read_pty(wrong_thread, wrong_thread_master, timeout=10)
+        wrong_thread_output = read_pty(wrong_thread, wrong_thread_master, timeout=WAIT_SECONDS)
         wrong_thread.wait(timeout=5)
         os.close(wrong_thread_master)
         require(
@@ -1664,7 +1681,7 @@ def main() -> int:
         missing_effort, missing_effort_master = start_pty(
             [zsh, str(LAUNCHER), str(repo), "--resume", worker_uuid], cwd=repo, env=missing_effort_env
         )
-        missing_effort_output = read_pty(missing_effort, missing_effort_master, timeout=10)
+        missing_effort_output = read_pty(missing_effort, missing_effort_master, timeout=WAIT_SECONDS)
         missing_effort.wait(timeout=5)
         os.close(missing_effort_master)
         require(
@@ -1849,7 +1866,7 @@ def main() -> int:
         retired_resume, retired_resume_master = start_pty(
             [zsh, str(LAUNCHER), str(repo), "--resume", worker_uuid], cwd=repo, env=env
         )
-        retired_resume_output = read_pty(retired_resume, retired_resume_master, timeout=10)
+        retired_resume_output = read_pty(retired_resume, retired_resume_master, timeout=WAIT_SECONDS)
         retired_resume.wait(timeout=5)
         os.close(retired_resume_master)
         require(
@@ -1948,7 +1965,7 @@ def main() -> int:
             cwd=rotation_repo,
             env=rotation_env,
         )
-        rotated_resume_output = read_pty(rotated_resume, rotated_resume_master, timeout=10)
+        rotated_resume_output = read_pty(rotated_resume, rotated_resume_master, timeout=WAIT_SECONDS)
         rotated_resume.wait(timeout=5)
         os.close(rotated_resume_master)
         require(
@@ -2021,7 +2038,7 @@ def main() -> int:
             cwd=rotation_repo,
             env=successor_resume_env,
         )
-        invalid_lineage_output = read_pty(invalid_lineage, invalid_lineage_master, timeout=10)
+        invalid_lineage_output = read_pty(invalid_lineage, invalid_lineage_master, timeout=WAIT_SECONDS)
         invalid_lineage.wait(timeout=5)
         os.close(invalid_lineage_master)
         saved_predecessor.rename(predecessor_path)
@@ -2061,7 +2078,7 @@ def main() -> int:
         off = subprocess.run([zsh, str(TOGGLE), "off"], env=env, text=True, capture_output=True, check=False)
         require(off.returncode == 0 and "transport is blocked" in off.stdout, "kill switch could not be enabled")
         blocked, blocked_master = start_pty([zsh, str(LAUNCHER), str(repo)], cwd=repo, env=env)
-        blocked_output = read_pty(blocked, blocked_master, timeout=10)
+        blocked_output = read_pty(blocked, blocked_master, timeout=WAIT_SECONDS)
         blocked.wait(timeout=5)
         os.close(blocked_master)
         require(blocked.returncode == 78 and "CLAUDE_AGENTS_DISABLED" in blocked_output, "kill switch did not block launch")
@@ -2070,7 +2087,7 @@ def main() -> int:
         no_thread_env.pop("CODEX_THREAD_ID")
         subprocess.run([zsh, str(TOGGLE), "on"], env=no_thread_env, check=True, capture_output=True)
         no_thread, no_thread_master = start_pty([zsh, str(LAUNCHER), str(repo)], cwd=repo, env=no_thread_env)
-        no_thread_output = read_pty(no_thread, no_thread_master, timeout=10)
+        no_thread_output = read_pty(no_thread, no_thread_master, timeout=WAIT_SECONDS)
         no_thread.wait(timeout=5)
         os.close(no_thread_master)
         require(no_thread.returncode == 69 and "CODEX_THREAD_ID_MISSING" in no_thread_output, "thread preflight missing")
@@ -2457,8 +2474,8 @@ def main() -> int:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
-        first_output = first_setup.communicate(timeout=10)
-        second_output = second_setup.communicate(timeout=10)
+        first_output = first_setup.communicate(timeout=WAIT_SECONDS)
+        second_output = second_setup.communicate(timeout=WAIT_SECONDS)
         outcomes = [first_setup.returncode, second_setup.returncode]
         require(outcomes.count(0) == 1 and all(code in (0, 73, 75) for code in outcomes), f"concurrent setup outcomes: {outcomes} {first_output} {second_output}")
         concurrent_agent_dir = concurrent_repo / ".codex/agents"

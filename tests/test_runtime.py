@@ -1280,8 +1280,10 @@ def main() -> int:
             old_roster, old_roster_master = start_pty(
                 [zsh, str(old_roster_skill / "scripts/launch-worker.zsh"), str(opus_root)], cwd=opus_root, env=old_roster_env
             )
-            old_roster_output = read_pty(old_roster, old_roster_master, timeout=10)
+            t0 = time.monotonic()
+            old_roster_output = read_pty(old_roster, old_roster_master, timeout=10); t1 = time.monotonic() - t0
             old_roster.wait(timeout=5); os.close(old_roster_master)
+            print("DIAG", roster_name, "code", old_roster.returncode, "chars", len(old_roster_output), "read", round(t1, 2), "total", round(time.monotonic() - t0, 2), flush=True)
             require(
                 old_roster.returncode == 66 and "WORKER_AGENTS_INVALID" in old_roster_output,
                 f"new session accepted the {roster_name} roster: {old_roster_output}",
